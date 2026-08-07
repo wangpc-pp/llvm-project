@@ -72,3 +72,31 @@ multiclass VPseudoVMMATCH_VX {
 let Predicates = [HasStdExtZvmatch] in {
   defm PseudoVMMATCH : VPseudoVMMATCH_VS, VPseudoVMMATCH_VX;
 }
+
+//===----------------------------------------------------------------------===//
+// Intrinsic patterns
+//===----------------------------------------------------------------------===//
+
+multiclass VPatVMMATCHVS<VTypeInfo vti> {
+  defvar Key = !if(!eq(vti.SEW, 8), VI8M1, VI16M1);
+  let Predicates = !listconcat([HasStdExtZvmatch],
+                               GetVTypePredicates<vti>.Predicates) in
+  defm : VPatBinaryM<"int_riscv_vmmatch_vs",
+                     "PseudoVMMATCH_VS_" # vti.LMul.MX # "_E" # vti.SEW,
+                     vti.Mask, vti.Vector, Key.Vector, vti.Mask,
+                     vti.Log2SEW, VR, vti.RegClass, VR>;
+}
+
+multiclass VPatVMMATCHVX<VTypeInfo vti> {
+  let Predicates = !listconcat([HasStdExtZvmatch],
+                               GetVTypePredicates<vti>.Predicates) in
+  defm : VPatBinaryM<"int_riscv_vmmatch_vx",
+                     "PseudoVMMATCH_VX_" # vti.LMul.MX # "_E" # vti.SEW,
+                     vti.Mask, vti.Vector, XLenVT, vti.Mask,
+                     vti.Log2SEW, VR, vti.RegClass, GPR>;
+}
+
+foreach vti = AllZvmatchVectors in {
+  defm : VPatVMMATCHVS<vti>;
+  defm : VPatVMMATCHVX<vti>;
+}

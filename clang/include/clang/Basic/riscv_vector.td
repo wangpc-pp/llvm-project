@@ -2156,6 +2156,19 @@ let RequiredFeatures = ["zvdot4a8i"] in {
   defm vdot4aus : RVVVDOT4AQBuiltinSet<[["vx", "v", "vvUvUe"]]>;
 }
 
+// Zvmatch
+let RequiredFeatures = ["zvmatch"],
+    MaskedPolicyScheme = HasPassthruOperand,
+    HasTailPolicy = false in {
+  // Packed keys occupy one vector register, independent of query LMUL.
+  defm vmmatch
+      : RVVBuiltinSet<"vmmatch_vs", "cs",
+                      [["vs", "Uvm", "mUvUSv"]], [0, 1]>;
+  defm vmmatch
+      : RVVBuiltinSet<"vmmatch_vx", "cs",
+                      [["vx", "Uvm", "mUvz"]], [0]>;
+}
+
 // Zvzip
 let UnMaskedPolicyScheme = HasPassthruOperand in {
   let RequiredFeatures = ["zvzip"] in {
