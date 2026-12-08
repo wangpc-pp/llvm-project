@@ -135,6 +135,7 @@ private:
   bool scalarizeLoadBitcast(LoadInst *LI, VectorType *VecTy, Value *Ptr);
   bool scalarizeExtExtract(Instruction &I);
   bool foldConcatOfBoolMasks(Instruction &I);
+  bool foldVectorMatch(Instruction &I);
   bool foldPermuteOfBinops(Instruction &I);
   bool foldShuffleOfBinops(Instruction &I);
   bool foldShuffleOfSelects(Instruction &I);
@@ -2510,6 +2511,103 @@ bool VectorCombine::scalarizeExtExtract(Instruction &I) {
     Value *And = Builder.CreateAnd(LShr, Mask);
     U->replaceAllUsesWith(And);
   }
+  return true;
+}
+
+/// Fold a union of constant keys into a vector match.
+bool VectorCombine::foldVectorMatch(Instruction &I) {
+  auto *MaskTy = dyn_cast<VectorType>(I.getType());
+  if (!MaskTy || !MaskTy->getElementType()->isIntegerTy(1))
+    return false;
+
+  // Visit the root first so a partial fold does not hide a larger key set.
+  if (I.hasOneUse() && match(*I.user_begin(), m_Or(m_Value(), m_Value())))
+    return false;
+
+  SmallVector<Value *, 8> Pending{&I};
+  SmallVector<Instruction *, 16> Matched;
+  SmallVector<uint64_t, 16> Keys;
+  Value *Query = nullptr;
+  unsigned NumOrs = 0;
+  while (!Pending.empty()) {
+    auto *Op = dyn_cast<Instruction>(Pending.pop_back_val());
+    if (!Op || (Op != &I && !Op->hasOneUse()))
+      return false;
+    Matched.push_back(Op);
+
+    if (Op->getOpcode() == Instruction::Or) {
+      // A 128-bit key block contains at most 16 keys. Bound the walk even
+      // when the expression repeats comparisons.
+      if (++NumOrs >= 16)
+        return false;
+      append_range(Pending, Op->operands());
+      continue;
+    }
+
+    CmpPredicate Pred;
+    Value *Input;
+    const APInt *Key;
+    if (!match(Op, m_c_ICmp(Pred, m_Value(Input), m_APInt(Key))))
+      return false;
+    unsigned SEW = Key->getBitWidth();
+    if (SEW != 8 && SEW != 16)
+      return false;
+
+    if (Pred == CmpInst::ICMP_EQ) {
+      // Recover a pair of keys that InstCombine folded to (x & ~bit) == key.
+      Value *Unmasked;
+      const APInt *Mask;
+      if (match(Input, m_OneUse(m_c_And(m_Value(Unmasked), m_APInt(Mask)))) &&
+          (~*Mask).isPowerOf2() && (*Key & ~*Mask).isZero()) {
+        Matched.push_back(cast<Instruction>(Input));
+        Keys.push_back((*Key | ~*Mask).getZExtValue());
+        Input = Unmasked;
+      }
+      Keys.push_back(Key->getZExtValue());
+    } else if (Pred == CmpInst::ICMP_ULT && Key->uge(2) &&
+               Key->ule(128 / SEW)) {
+      // A small range is another canonical form for adjacent keys.
+      APInt FirstKey(SEW, 0);
+      Value *Unbiased;
+      const APInt *Offset;
+      if (match(Input, m_OneUse(m_c_Add(m_Value(Unbiased), m_APInt(Offset))))) {
+        Matched.push_back(cast<Instruction>(Input));
+        FirstKey = -*Offset;
+        Input = Unbiased;
+      }
+      for (uint64_t J = 0, E = Key->getZExtValue(); J != E; ++J)
+        Keys.push_back((FirstKey + J).getZExtValue());
+    } else {
+      return false;
+    }
+    if (Query && Input != Query)
+      return false;
+    Query = Input;
+  }
+
+  llvm::sort(Keys);
+  Keys.erase(llvm::unique(Keys), Keys.end());
+  auto *KeyTy = cast<IntegerType>(Query->getType()->getScalarType());
+  if (Keys.size() < 2 || Keys.size() > 128 / KeyTy->getBitWidth())
+    return false;
+
+  SmallVector<Constant *, 16> KeyElts;
+  for (uint64_t Key : Keys)
+    KeyElts.push_back(ConstantInt::get(KeyTy, Key));
+  auto *Needle = ConstantVector::get(KeyElts);
+  auto *Mask = Constant::getAllOnesValue(MaskTy);
+  constexpr Intrinsic::ID ID = Intrinsic::experimental_vector_match;
+  IntrinsicCostAttributes Attrs(ID, MaskTy, {Query, Needle, Mask});
+  InstructionCost NewCost = TTI.getIntrinsicInstrCost(Attrs, CostKind);
+  InstructionCost OldCost = 0;
+  for (Instruction *Op : Matched)
+    OldCost += TTI.getInstructionCost(Op, CostKind);
+  if (!NewCost.isValid() || !OldCost.isValid() || NewCost >= OldCost)
+    return false;
+
+  Value *Match = Builder.CreateIntrinsic(
+      ID, {Query->getType(), Needle->getType()}, {Query, Needle, Mask});
+  replaceValue(I, *Match);
   return true;
 }
 
@@ -7325,6 +7423,8 @@ bool VectorCombine::run() {
     if (Opcode == Instruction::BitCast)
       if (foldBitOrderReverseAndSwap(I))
         return true;
+    if (Opcode == Instruction::Or && IsVectorType && foldVectorMatch(I))
+      return true;
 
     // Otherwise, try folds that improve codegen but may interfere with
     // early IR canonicalizations.
