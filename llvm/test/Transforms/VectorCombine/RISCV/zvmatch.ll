@@ -76,3 +76,79 @@ define <vscale x 16 x i1> @different_queries(<vscale x 16 x i8> %query,
   %result = or <vscale x 16 x i1> %ab, %c
   ret <vscale x 16 x i1> %result
 }
+
+define <vscale x 16 x i1> @not_in_byte_set(<vscale x 16 x i8> %query) {
+; ZVMATCH-LABEL: define <vscale x 16 x i1> @not_in_byte_set(
+; ZVMATCH-SAME: <vscale x 16 x i8> [[QUERY:%.*]]) #[[ATTR0]] {
+; ZVMATCH-NEXT:    [[TMP1:%.*]] = call <vscale x 16 x i1> @llvm.experimental.vector.match.nxv16i8.v3i8(<vscale x 16 x i8> [[QUERY]], <3 x i8> <i8 3, i8 10, i8 32>, <vscale x 16 x i1> splat (i1 true))
+; ZVMATCH-NEXT:    [[RESULT:%.*]] = xor <vscale x 16 x i1> [[TMP1]], splat (i1 true)
+; ZVMATCH-NEXT:    ret <vscale x 16 x i1> [[RESULT]]
+;
+; NOEXT-LABEL: define <vscale x 16 x i1> @not_in_byte_set(
+; NOEXT-SAME: <vscale x 16 x i8> [[QUERY:%.*]]) #[[ATTR0]] {
+; NOEXT-NEXT:    [[A:%.*]] = icmp ne <vscale x 16 x i8> [[QUERY]], splat (i8 3)
+; NOEXT-NEXT:    [[B:%.*]] = icmp ne <vscale x 16 x i8> [[QUERY]], splat (i8 10)
+; NOEXT-NEXT:    [[C:%.*]] = icmp ne <vscale x 16 x i8> [[QUERY]], splat (i8 32)
+; NOEXT-NEXT:    [[AB:%.*]] = and <vscale x 16 x i1> [[A]], [[B]]
+; NOEXT-NEXT:    [[RESULT:%.*]] = and <vscale x 16 x i1> [[AB]], [[C]]
+; NOEXT-NEXT:    ret <vscale x 16 x i1> [[RESULT]]
+;
+  %a = icmp ne <vscale x 16 x i8> %query, splat (i8 3)
+  %b = icmp ne <vscale x 16 x i8> %query, splat (i8 10)
+  %c = icmp ne <vscale x 16 x i8> %query, splat (i8 32)
+  %ab = and <vscale x 16 x i1> %a, %b
+  %result = and <vscale x 16 x i1> %ab, %c
+  ret <vscale x 16 x i1> %result
+}
+
+define <8 x i1> @not_in_halfword_set(<8 x i16> %query) {
+; ZVMATCH-LABEL: define <8 x i1> @not_in_halfword_set(
+; ZVMATCH-SAME: <8 x i16> [[QUERY:%.*]]) #[[ATTR0]] {
+; ZVMATCH-NEXT:    [[TMP1:%.*]] = call <8 x i1> @llvm.experimental.vector.match.v8i16.v4i16(<8 x i16> [[QUERY]], <4 x i16> <i16 3, i16 16, i16 53, i16 341>, <8 x i1> splat (i1 true))
+; ZVMATCH-NEXT:    [[RESULT:%.*]] = xor <8 x i1> [[TMP1]], splat (i1 true)
+; ZVMATCH-NEXT:    ret <8 x i1> [[RESULT]]
+;
+; NOEXT-LABEL: define <8 x i1> @not_in_halfword_set(
+; NOEXT-SAME: <8 x i16> [[QUERY:%.*]]) #[[ATTR0]] {
+; NOEXT-NEXT:    [[A:%.*]] = icmp ne <8 x i16> [[QUERY]], splat (i16 3)
+; NOEXT-NEXT:    [[B:%.*]] = icmp ne <8 x i16> [[QUERY]], splat (i16 16)
+; NOEXT-NEXT:    [[C:%.*]] = icmp ne <8 x i16> [[QUERY]], splat (i16 53)
+; NOEXT-NEXT:    [[D:%.*]] = icmp ne <8 x i16> [[QUERY]], splat (i16 341)
+; NOEXT-NEXT:    [[AB:%.*]] = and <8 x i1> [[A]], [[B]]
+; NOEXT-NEXT:    [[CD:%.*]] = and <8 x i1> [[C]], [[D]]
+; NOEXT-NEXT:    [[RESULT:%.*]] = and <8 x i1> [[AB]], [[CD]]
+; NOEXT-NEXT:    ret <8 x i1> [[RESULT]]
+;
+  %a = icmp ne <8 x i16> %query, splat (i16 3)
+  %b = icmp ne <8 x i16> %query, splat (i16 16)
+  %c = icmp ne <8 x i16> %query, splat (i16 53)
+  %d = icmp ne <8 x i16> %query, splat (i16 341)
+  %ab = and <8 x i1> %a, %b
+  %cd = and <8 x i1> %c, %d
+  %result = and <8 x i1> %ab, %cd
+  ret <8 x i1> %result
+}
+
+define <vscale x 16 x i1> @not_in_byte_ranges(<vscale x 16 x i8> %query) {
+; ZVMATCH-LABEL: define <vscale x 16 x i1> @not_in_byte_ranges(
+; ZVMATCH-SAME: <vscale x 16 x i8> [[QUERY:%.*]]) #[[ATTR0]] {
+; ZVMATCH-NEXT:    [[TMP1:%.*]] = call <vscale x 16 x i1> @llvm.experimental.vector.match.nxv16i8.v4i8(<vscale x 16 x i8> [[QUERY]], <4 x i8> <i8 9, i8 10, i8 32, i8 36>, <vscale x 16 x i1> splat (i1 true))
+; ZVMATCH-NEXT:    [[RESULT:%.*]] = xor <vscale x 16 x i1> [[TMP1]], splat (i1 true)
+; ZVMATCH-NEXT:    ret <vscale x 16 x i1> [[RESULT]]
+;
+; NOEXT-LABEL: define <vscale x 16 x i1> @not_in_byte_ranges(
+; NOEXT-SAME: <vscale x 16 x i8> [[QUERY:%.*]]) #[[ATTR0]] {
+; NOEXT-NEXT:    [[BIASED:%.*]] = add <vscale x 16 x i8> [[QUERY]], splat (i8 -9)
+; NOEXT-NEXT:    [[OUTSIDE:%.*]] = icmp uge <vscale x 16 x i8> [[BIASED]], splat (i8 2)
+; NOEXT-NEXT:    [[MASKED:%.*]] = and <vscale x 16 x i8> [[QUERY]], splat (i8 -5)
+; NOEXT-NEXT:    [[NE32_36:%.*]] = icmp ne <vscale x 16 x i8> [[MASKED]], splat (i8 32)
+; NOEXT-NEXT:    [[RESULT:%.*]] = and <vscale x 16 x i1> [[OUTSIDE]], [[NE32_36]]
+; NOEXT-NEXT:    ret <vscale x 16 x i1> [[RESULT]]
+;
+  %biased = add <vscale x 16 x i8> %query, splat (i8 -9)
+  %outside = icmp uge <vscale x 16 x i8> %biased, splat (i8 2)
+  %masked = and <vscale x 16 x i8> %query, splat (i8 -5)
+  %ne32_36 = icmp ne <vscale x 16 x i8> %masked, splat (i8 32)
+  %result = and <vscale x 16 x i1> %outside, %ne32_36
+  ret <vscale x 16 x i1> %result
+}
