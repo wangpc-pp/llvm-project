@@ -74,3 +74,34 @@ define <8 x i1> @match_masked_halfword_set(<8 x i16> %query, <8 x i1> %mask) {
   %result = call <8 x i1> @llvm.experimental.vector.match(<8 x i16> %query, <5 x i16> <i16 3, i16 16, i16 53, i16 341, i16 510>, <8 x i1> %mask)
   ret <8 x i1> %result
 }
+
+define <vscale x 16 x i1> @match_dynamic_byte_set(<vscale x 16 x i8> %query, <16 x i8> %needle) {
+; CHECK-LABEL: match_dynamic_byte_set:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    vsetvli a0, zero, e8, m2, ta, ma
+; CHECK-NEXT:    vmmatch.vs v0, v8, v10
+; CHECK-NEXT:    ret
+  %result = call <vscale x 16 x i1> @llvm.experimental.vector.match(<vscale x 16 x i8> %query, <16 x i8> %needle, <vscale x 16 x i1> splat (i1 true))
+  ret <vscale x 16 x i1> %result
+}
+
+define <8 x i1> @match_dynamic_halfword_set(<8 x i16> %query, <8 x i16> %needle) {
+; CHECK-LABEL: match_dynamic_halfword_set:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    vsetivli zero, 8, e16, m1, ta, ma
+; CHECK-NEXT:    vmmatch.vs v0, v8, v9
+; CHECK-NEXT:    ret
+  %result = call <8 x i1> @llvm.experimental.vector.match(<8 x i16> %query, <8 x i16> %needle, <8 x i1> splat (i1 true))
+  ret <8 x i1> %result
+}
+
+define <vscale x 16 x i1> @match_dynamic_masked_byte_set(<vscale x 16 x i8> %query, <16 x i8> %needle, <vscale x 16 x i1> %mask) {
+; CHECK-LABEL: match_dynamic_masked_byte_set:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    vsetvli a0, zero, e8, m2, ta, ma
+; CHECK-NEXT:    vmmatch.vs v11, v8, v10
+; CHECK-NEXT:    vmand.mm v0, v11, v0
+; CHECK-NEXT:    ret
+  %result = call <vscale x 16 x i1> @llvm.experimental.vector.match(<vscale x 16 x i8> %query, <16 x i8> %needle, <vscale x 16 x i1> %mask)
+  ret <vscale x 16 x i1> %result
+}

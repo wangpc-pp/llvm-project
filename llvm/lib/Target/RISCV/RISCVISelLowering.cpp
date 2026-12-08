@@ -3523,23 +3523,37 @@ static SDValue combineVectorMatch(SDNode *N, SelectionDAG &DAG,
   EVT QueryVT = Query.getValueType();
   EVT ResultVT = N->getValueType(0);
   if (!Subtarget.hasStdExtZvmatch() || !TLI.isTypeLegal(QueryVT) ||
-      !TLI.isTypeLegal(ResultVT) || Needle.getOpcode() != ISD::BUILD_VECTOR)
+      !TLI.isTypeLegal(ResultVT))
     return SDValue();
 
   MVT VT = QueryVT.getSimpleVT();
   MVT EltVT = VT.getVectorElementType();
   unsigned SEW = EltVT.getFixedSizeInBits();
-  unsigned NumKeys = Needle.getNumOperands();
-  if ((EltVT != MVT::i8 && EltVT != MVT::i16) || NumKeys < 2 ||
-      NumKeys > 128 / SEW)
+  if (EltVT != MVT::i8 && EltVT != MVT::i16)
     return SDValue();
 
+  EVT NeedleVT = Needle.getValueType();
+  if (!NeedleVT.isFixedLengthVector() ||
+      NeedleVT.getVectorElementType() != EltVT)
+    return SDValue();
+
+  unsigned Slots = 128 / SEW;
+  unsigned NumKeys = NeedleVT.getVectorNumElements();
+  if (NumKeys < 2 || NumKeys > Slots)
+    return SDValue();
+
+  // A full key block can be used as-is. Shorter blocks need constant keys
+  // so we can pack them and fill the unused positions.
   SmallVector<uint64_t, 16> Keys;
-  for (SDValue Op : Needle->op_values()) {
-    auto *Key = dyn_cast<ConstantSDNode>(Op);
-    if (!Key)
+  if (NumKeys != Slots) {
+    if (Needle.getOpcode() != ISD::BUILD_VECTOR)
       return SDValue();
-    Keys.push_back(Key->getAPIntValue().zextOrTrunc(SEW).getZExtValue());
+    for (SDValue Op : Needle->op_values()) {
+      auto *Key = dyn_cast<ConstantSDNode>(Op);
+      if (!Key)
+        return SDValue();
+      Keys.push_back(Key->getAPIntValue().zextOrTrunc(SEW).getZExtValue());
+    }
   }
 
   SDLoc DL(N);
@@ -3561,19 +3575,19 @@ static SDValue combineVectorMatch(SDNode *N, SelectionDAG &DAG,
     ID = Intrinsic::riscv_vmmatch_vx;
     Packed = DAG.getConstant(TLI.packZvmatchKeys(Keys, SEW, XLen), DL, XLenVT);
   } else {
-    // Every key position participates, so fill spare positions with a key.
     ID = Intrinsic::riscv_vmmatch_vs;
-    unsigned Slots = 128 / SEW;
     MVT FixedKeyVT = MVT::getVectorVT(EltVT, Slots);
     if (!TLI.useRVVForFixedLengthVectorVT(FixedKeyVT))
       return SDValue();
-    SmallVector<SDValue, 16> Elts;
-    for (unsigned I = 0; I != Slots; ++I)
-      Elts.push_back(
-          DAG.getConstant(I < NumKeys ? Keys[I] : Keys.front(), DL, EltVT));
-    Packed = convertToScalableVector(TLI.getM1VT(VT),
-                                     DAG.getBuildVector(FixedKeyVT, DL, Elts),
-                                     DAG, Subtarget);
+    if (NumKeys != Slots) {
+      // Every key position participates, so fill spare positions with a key.
+      SmallVector<SDValue, 16> Elts;
+      for (unsigned I = 0; I != Slots; ++I)
+        Elts.push_back(
+            DAG.getConstant(I < NumKeys ? Keys[I] : Keys.front(), DL, EltVT));
+      Needle = DAG.getBuildVector(FixedKeyVT, DL, Elts);
+    }
+    Packed = convertToScalableVector(TLI.getM1VT(VT), Needle, DAG, Subtarget);
   }
 
   SDValue Match =

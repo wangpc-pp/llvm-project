@@ -1953,18 +1953,18 @@ RISCVTTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
     return getArithmeticInstrCost(Instruction::SRem, ICA.getReturnType(),
                                   CostKind);
   case Intrinsic::experimental_vector_match: {
-    if (!ST->hasStdExtZvmatch() || ICA.isTypeBasedOnly())
+    if (!ST->hasStdExtZvmatch())
       break;
 
     EVT QueryVT = TLI->getValueType(DL, ICA.getArgTypes()[0]);
     EVT MaskVT = TLI->getValueType(DL, RetTy);
-    auto *NeedleTy = cast<FixedVectorType>(ICA.getArgTypes()[1]);
+    auto *NeedleTy = dyn_cast<FixedVectorType>(ICA.getArgTypes()[1]);
+    if (!NeedleTy)
+      break;
     unsigned SEW = NeedleTy->getElementType()->getIntegerBitWidth();
     unsigned NumKeys = NeedleTy->getNumElements();
-    const auto *Needle = dyn_cast<Constant>(ICA.getArgs()[1]);
     if (!TLI->isTypeLegal(QueryVT) || !TLI->isTypeLegal(MaskVT) ||
-        (SEW != 8 && SEW != 16) || NumKeys < 2 || NumKeys > 128 / SEW ||
-        !Needle)
+        (SEW != 8 && SEW != 16) || NumKeys < 2 || NumKeys > 128 / SEW)
       break;
     MVT ContainerVT = QueryVT.getSimpleVT();
     if (ContainerVT.isFixedLengthVector()) {
@@ -1972,22 +1972,30 @@ RISCVTTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
         break;
       ContainerVT = TLI->getContainerForFixedLengthVector(ContainerVT);
     }
-
-    SmallVector<uint64_t, 16> Keys;
-    for (unsigned I = 0; I != NumKeys; ++I) {
-      const auto *Key =
-          dyn_cast_or_null<ConstantInt>(Needle->getAggregateElement(I));
-      if (!Key)
-        break;
-      Keys.push_back(Key->getZExtValue());
-    }
-    if (Keys.size() != NumKeys)
+    unsigned Slots = 128 / SEW;
+    const auto *Needle =
+        ICA.isTypeBasedOnly() ? nullptr : dyn_cast<Constant>(ICA.getArgs()[1]);
+    if (!Needle && NumKeys != Slots)
       break;
-
-    const auto *Mask = dyn_cast<Constant>(ICA.getArgs()[2]);
+    const auto *Mask =
+        ICA.isTypeBasedOnly() ? nullptr : dyn_cast<Constant>(ICA.getArgs()[2]);
     InstructionCost MaskCost = 0;
+    // A type-only query must allow for a runtime mask.
     if (!Mask || !Mask->isAllOnesValue())
       MaskCost = getArithmeticInstrCost(Instruction::And, RetTy, CostKind);
+
+    SmallVector<uint64_t, 16> Keys;
+    if (NumKeys != Slots) {
+      for (unsigned I = 0; I != NumKeys; ++I) {
+        const auto *Key =
+            dyn_cast_or_null<ConstantInt>(Needle->getAggregateElement(I));
+        if (!Key)
+          break;
+        Keys.push_back(Key->getZExtValue());
+      }
+      if (Keys.size() != NumKeys)
+        break;
+    }
 
     unsigned XLen = ST->getXLen();
     if (NumKeys <= XLen / SEW) {
@@ -2001,15 +2009,18 @@ RISCVTTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
       return MaskCost + KeyCost +
              getRISCVInstructionCost(RISCV::VMMATCH_VX, ContainerVT, CostKind);
     }
-    unsigned Slots = 128 / SEW;
     MVT FixedKeyVT =
         MVT::getVectorVT(ContainerVT.getVectorElementType(), Slots);
     if (!TLI->useRVVForFixedLengthVectorVT(FixedKeyVT))
       break;
+    InstructionCost Cost =
+        MaskCost +
+        getRISCVInstructionCost(RISCV::VMMATCH_VS, ContainerVT, CostKind);
+    if (!Needle)
+      return Cost;
     auto *KeyBlockTy = FixedVectorType::get(NeedleTy->getElementType(), Slots);
     // Account for setting VL to load the whole key block into one register.
-    return MaskCost + getConstantPoolLoadCost(KeyBlockTy, CostKind) + 1 +
-           getRISCVInstructionCost(RISCV::VMMATCH_VS, ContainerVT, CostKind);
+    return Cost + getConstantPoolLoadCost(KeyBlockTy, CostKind) + 1;
   }
   case Intrinsic::get_active_lane_mask: {
     if (ST->hasVInstructions()) {

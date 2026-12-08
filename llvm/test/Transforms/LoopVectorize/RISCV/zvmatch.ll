@@ -52,3 +52,143 @@ loop:
 exit:
   ret void
 }
+
+define ptr @find_first_of_byte(ptr %first, ptr %last, ptr %s_first, ptr %s_last) {
+; CHECK-LABEL: find_first_of_byte:
+; CHECK:       # %bb.0: # %entry
+; CHECK-NEXT:    beq a0, a1, .LBB1_8
+; CHECK-NEXT:  # %bb.1: # %outer.preheader
+; CHECK-NEXT:    xor a4, a0, a1
+; CHECK-NEXT:    xor a5, a2, a3
+; CHECK-NEXT:    or a4, a4, a5
+; CHECK-NEXT:    sltu a5, a0, a1
+; CHECK-NEXT:    sltu a6, a2, a3
+; CHECK-NEXT:    srli a4, a4, 12
+; CHECK-NEXT:    and a5, a5, a6
+; CHECK-NEXT:    snez a4, a4
+; CHECK-NEXT:    xori a5, a5, 1
+; CHECK-NEXT:    or a5, a5, a4
+; CHECK-NEXT:    addi a4, a1, -1
+; CHECK-NEXT:    bnez a5, .LBB1_10
+; CHECK-NEXT:  # %bb.2: # %find_first_vec_header.preheader
+; CHECK-NEXT:    vsetvli a6, zero, e64, m8, ta, ma
+; CHECK-NEXT:    vid.v v16
+; CHECK-NEXT:    csrr a6, vlenb
+; CHECK-NEXT:    vadd.vx v24, v16, a6
+; CHECK-NEXT:    vmsleu.vi v8, v24, 15
+; CHECK-NEXT:    vmsleu.vi v10, v16, 15
+; CHECK-NEXT:    srli a6, a6, 3
+; CHECK-NEXT:    vsetvli a7, zero, e8, mf4, ta, ma
+; CHECK-NEXT:    vslideup.vx v10, v8, a6
+; CHECK-NEXT:    vsetvli a7, zero, e8, m2, ta, ma
+; CHECK-NEXT:    vmclr.m v11
+; CHECK-NEXT:    sub a1, a1, a0
+; CHECK-NEXT:    sub a3, a3, a2
+; CHECK-NEXT:  .LBB1_3: # %find_first_vec_header
+; CHECK-NEXT:    # =>This Loop Header: Depth=1
+; CHECK-NEXT:    # Child Loop BB1_4 Depth 2
+; CHECK-NEXT:    vsetvli a7, zero, e64, m8, ta, ma
+; CHECK-NEXT:    vsaddu.vx v0, v16, a5
+; CHECK-NEXT:    vmsltu.vx v8, v0, a1
+; CHECK-NEXT:    vsaddu.vx v0, v24, a5
+; CHECK-NEXT:    vmsltu.vx v12, v0, a1
+; CHECK-NEXT:    vsetvli a7, zero, e8, mf4, ta, ma
+; CHECK-NEXT:    vslideup.vx v8, v12, a6
+; CHECK-NEXT:    vsetvli a7, zero, e8, m2, ta, mu
+; CHECK-NEXT:    vmand.mm v8, v10, v8
+; CHECK-NEXT:    vmv.v.i v12, 0
+; CHECK-NEXT:    vmv1r.v v0, v8
+; CHECK-NEXT:    add a7, a0, a5
+; CHECK-NEXT:    vle8.v v12, (a7), v0.t
+; CHECK-NEXT:    vmv1r.v v15, v11
+; CHECK-NEXT:    li t0, 0
+; CHECK-NEXT:  .LBB1_4: # %needle_check_vec
+; CHECK-NEXT:    # Parent Loop BB1_3 Depth=1
+; CHECK-NEXT:    # => This Inner Loop Header: Depth=2
+; CHECK-NEXT:    vsetvli t1, zero, e64, m8, ta, ma
+; CHECK-NEXT:    vsaddu.vx v0, v16, t0
+; CHECK-NEXT:    vmsltu.vx v14, v0, a3
+; CHECK-NEXT:    vsaddu.vx v0, v24, t0
+; CHECK-NEXT:    vmsltu.vx v9, v0, a3
+; CHECK-NEXT:    vsetvli t1, zero, e8, m2, ta, ma
+; CHECK-NEXT:    vmv.v.i v6, 0
+; CHECK-NEXT:    vsetvli t1, zero, e8, mf4, ta, ma
+; CHECK-NEXT:    vslideup.vx v14, v9, a6
+; CHECK-NEXT:    vsetvli t1, zero, e8, m2, ta, mu
+; CHECK-NEXT:    vmand.mm v0, v10, v14
+; CHECK-NEXT:    add t1, a2, t0
+; CHECK-NEXT:    vle8.v v6, (t1), v0.t
+; CHECK-NEXT:    vrgather.vi v4, v6, 0
+; CHECK-NEXT:    vmerge.vvm v6, v4, v6, v0
+; CHECK-NEXT:    vmmatch.vs v9, v12, v6
+; CHECK-NEXT:    vmand.mm v9, v9, v8
+; CHECK-NEXT:    vmor.mm v15, v15, v9
+; CHECK-NEXT:    addi t0, t0, 16
+; CHECK-NEXT:    bltu t0, a3, .LBB1_4
+; CHECK-NEXT:  # %bb.5: # %match_check_vec
+; CHECK-NEXT:    # in Loop: Header=BB1_3 Depth=1
+; CHECK-NEXT:    vcpop.m t0, v15
+; CHECK-NEXT:    bnez t0, .LBB1_9
+; CHECK-NEXT:  # %bb.6: # %search_check_vec
+; CHECK-NEXT:    # in Loop: Header=BB1_3 Depth=1
+; CHECK-NEXT:    addi a5, a5, 16
+; CHECK-NEXT:    bltu a5, a1, .LBB1_3
+; CHECK-NEXT:  .LBB1_7:
+; CHECK-NEXT:    mv a1, a4
+; CHECK-NEXT:  .LBB1_8: # %exit
+; CHECK-NEXT:    mv a0, a1
+; CHECK-NEXT:    ret
+; CHECK-NEXT:  .LBB1_9: # %calculate_match
+; CHECK-NEXT:    vfirst.m a1, v15
+; CHECK-NEXT:    add a0, a7, a1
+; CHECK-NEXT:    ret
+; CHECK-NEXT:  .LBB1_10: # %outer
+; CHECK-NEXT:    # =>This Loop Header: Depth=1
+; CHECK-NEXT:    # Child Loop BB1_11 Depth 2
+; CHECK-NEXT:    lbu a5, 0(a0)
+; CHECK-NEXT:    mv a6, a2
+; CHECK-NEXT:  .LBB1_11: # %inner
+; CHECK-NEXT:    # Parent Loop BB1_10 Depth=1
+; CHECK-NEXT:    # => This Inner Loop Header: Depth=2
+; CHECK-NEXT:    lbu a7, 0(a6)
+; CHECK-NEXT:    beq a5, a7, .LBB1_14
+; CHECK-NEXT:  # %bb.12: # %inner_inc
+; CHECK-NEXT:    # in Loop: Header=BB1_11 Depth=2
+; CHECK-NEXT:    addi a6, a6, 1
+; CHECK-NEXT:    bne a6, a3, .LBB1_11
+; CHECK-NEXT:  # %bb.13: # %outer_inc
+; CHECK-NEXT:    # in Loop: Header=BB1_10 Depth=1
+; CHECK-NEXT:    addi a0, a0, 1
+; CHECK-NEXT:    bne a0, a1, .LBB1_10
+; CHECK-NEXT:    j .LBB1_7
+; CHECK-NEXT:  .LBB1_14:
+; CHECK-NEXT:    ret
+entry:
+  %empty = icmp eq ptr %first, %last
+  br i1 %empty, label %exit, label %outer
+
+outer:
+  %it = phi ptr [ %first, %entry ], [ %next, %outer_inc ]
+  %v = load i8, ptr %it, align 1
+  br label %inner
+
+inner:
+  %s_it = phi ptr [ %s_first, %outer ], [ %s_next, %inner_inc ]
+  %sv = load i8, ptr %s_it, align 1
+  %match = icmp eq i8 %v, %sv
+  br i1 %match, label %exit, label %inner_inc
+
+inner_inc:
+  %s_next = getelementptr inbounds i8, ptr %s_it, i64 1
+  %s_done = icmp eq ptr %s_next, %s_last
+  br i1 %s_done, label %outer_inc, label %inner
+
+outer_inc:
+  %next = getelementptr inbounds i8, ptr %it, i64 1
+  %done = icmp eq ptr %next, %last
+  br i1 %done, label %exit, label %outer
+
+exit:
+  %res = phi ptr [ %last, %entry ], [ %it, %outer_inc ], [ %it, %inner ]
+  ret ptr %res
+}

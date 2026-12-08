@@ -21,14 +21,16 @@ define ptr @find_first_of_i8(ptr %search_start, ptr %search_end, ptr %needle_sta
 ; CHECK:       [[HEADER_PREHEADER]]:
 ; CHECK-NEXT:    br label %[[MEM_CHECK:.*]]
 ; CHECK:       [[MEM_CHECK]]:
+; CHECK-NEXT:    [[SEARCH_END_FROZEN:%.*]] = freeze ptr [[SEARCH_END]]
+; CHECK-NEXT:    [[NEEDLE_END_FROZEN:%.*]] = freeze ptr [[NEEDLE_END]]
 ; CHECK-NEXT:    [[SEARCH_START_INT:%.*]] = ptrtoint ptr [[SEARCH_START]] to i64
-; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END]] to i64
-; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END]] to i64
+; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP1:%.*]] = ptrtoaddr ptr [[SEARCH_START]] to i64
 ; CHECK-NEXT:    [[SEARCH_TRIP_COUNT:%.*]] = sub i64 [[TMP0]], [[TMP1]]
 ; CHECK-NEXT:    [[NEEDLE_START_INT:%.*]] = ptrtoint ptr [[NEEDLE_START]] to i64
-; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END]] to i64
-; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END]] to i64
+; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP3:%.*]] = ptrtoaddr ptr [[NEEDLE_START]] to i64
 ; CHECK-NEXT:    [[NEEDLE_TRIP_COUNT:%.*]] = sub i64 [[TMP2]], [[TMP3]]
 ; CHECK-NEXT:    [[TMP4:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 0, i64 16)
@@ -39,7 +41,11 @@ define ptr @find_first_of_i8(ptr %search_start, ptr %search_end, ptr %needle_sta
 ; CHECK-NEXT:    [[SEARCH_PAGE_CMP:%.*]] = icmp ne i64 [[SEARCH_START_PAGE]], [[SEARCH_END_PAGE]]
 ; CHECK-NEXT:    [[NEEDLE_PAGE_CMP:%.*]] = icmp ne i64 [[NEEDLE_START_PAGE]], [[NEEDLE_END_PAGE]]
 ; CHECK-NEXT:    [[COMBINED_PAGE_CMP:%.*]] = or i1 [[SEARCH_PAGE_CMP]], [[NEEDLE_PAGE_CMP]]
-; CHECK-NEXT:    br i1 [[COMBINED_PAGE_CMP]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0:![0-9]+]]
+; CHECK-NEXT:    [[TMP9:%.*]] = icmp uge ptr [[SEARCH_START]], [[SEARCH_END_FROZEN]]
+; CHECK-NEXT:    [[TMP10:%.*]] = or i1 [[COMBINED_PAGE_CMP]], [[TMP9]]
+; CHECK-NEXT:    [[TMP11:%.*]] = icmp uge ptr [[NEEDLE_START]], [[NEEDLE_END_FROZEN]]
+; CHECK-NEXT:    [[TMP8:%.*]] = or i1 [[TMP10]], [[TMP11]]
+; CHECK-NEXT:    br i1 [[TMP8]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0:![0-9]+]]
 ; CHECK:       [[FIND_FIRST_VEC_HEADER]]:
 ; CHECK-NEXT:    [[SEARCH_IDX:%.*]] = phi i64 [ 0, %[[MEM_CHECK]] ], [ [[SEARCH_IDX_NEXT:%.*]], %[[SEARCH_CHECK_VEC:.*]] ]
 ; CHECK-NEXT:    [[SEARCH_PRED:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 [[SEARCH_IDX]], i64 [[SEARCH_TRIP_COUNT]])
@@ -186,15 +192,17 @@ define ptr @find_first_of_i16(ptr %search_start, ptr %search_end, ptr %needle_st
 ; CHECK:       [[HEADER_PREHEADER]]:
 ; CHECK-NEXT:    br label %[[MEM_CHECK:.*]]
 ; CHECK:       [[MEM_CHECK]]:
+; CHECK-NEXT:    [[SEARCH_END_FROZEN:%.*]] = freeze ptr [[SEARCH_END]]
+; CHECK-NEXT:    [[NEEDLE_END_FROZEN:%.*]] = freeze ptr [[NEEDLE_END]]
 ; CHECK-NEXT:    [[SEARCH_START_INT:%.*]] = ptrtoint ptr [[SEARCH_START]] to i64
-; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END]] to i64
-; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END]] to i64
+; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP1:%.*]] = ptrtoaddr ptr [[SEARCH_START]] to i64
 ; CHECK-NEXT:    [[TMP2:%.*]] = sub i64 [[TMP0]], [[TMP1]]
 ; CHECK-NEXT:    [[SEARCH_TRIP_COUNT:%.*]] = sdiv exact i64 [[TMP2]], 2
 ; CHECK-NEXT:    [[NEEDLE_START_INT:%.*]] = ptrtoint ptr [[NEEDLE_START]] to i64
-; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END]] to i64
-; CHECK-NEXT:    [[TMP3:%.*]] = ptrtoaddr ptr [[NEEDLE_END]] to i64
+; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP3:%.*]] = ptrtoaddr ptr [[NEEDLE_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP4:%.*]] = ptrtoaddr ptr [[NEEDLE_START]] to i64
 ; CHECK-NEXT:    [[TMP5:%.*]] = sub i64 [[TMP3]], [[TMP4]]
 ; CHECK-NEXT:    [[NEEDLE_TRIP_COUNT:%.*]] = sdiv exact i64 [[TMP5]], 2
@@ -206,7 +214,23 @@ define ptr @find_first_of_i16(ptr %search_start, ptr %search_end, ptr %needle_st
 ; CHECK-NEXT:    [[SEARCH_PAGE_CMP:%.*]] = icmp ne i64 [[SEARCH_START_PAGE]], [[SEARCH_END_PAGE]]
 ; CHECK-NEXT:    [[NEEDLE_PAGE_CMP:%.*]] = icmp ne i64 [[NEEDLE_START_PAGE]], [[NEEDLE_END_PAGE]]
 ; CHECK-NEXT:    [[COMBINED_PAGE_CMP:%.*]] = or i1 [[SEARCH_PAGE_CMP]], [[NEEDLE_PAGE_CMP]]
-; CHECK-NEXT:    br i1 [[COMBINED_PAGE_CMP]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
+; CHECK-NEXT:    [[TMP23:%.*]] = icmp uge ptr [[SEARCH_START]], [[SEARCH_END_FROZEN]]
+; CHECK-NEXT:    [[TMP24:%.*]] = or i1 [[COMBINED_PAGE_CMP]], [[TMP23]]
+; CHECK-NEXT:    [[TMP25:%.*]] = icmp uge ptr [[NEEDLE_START]], [[NEEDLE_END_FROZEN]]
+; CHECK-NEXT:    [[TMP10:%.*]] = or i1 [[TMP24]], [[TMP25]]
+; CHECK-NEXT:    [[TMP11:%.*]] = ptrtoaddr ptr [[SEARCH_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP12:%.*]] = ptrtoaddr ptr [[SEARCH_START]] to i64
+; CHECK-NEXT:    [[TMP13:%.*]] = sub i64 [[TMP11]], [[TMP12]]
+; CHECK-NEXT:    [[TMP14:%.*]] = urem i64 [[TMP13]], 2
+; CHECK-NEXT:    [[TMP15:%.*]] = icmp ne i64 [[TMP14]], 0
+; CHECK-NEXT:    [[TMP16:%.*]] = or i1 [[TMP10]], [[TMP15]]
+; CHECK-NEXT:    [[TMP17:%.*]] = ptrtoaddr ptr [[NEEDLE_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP18:%.*]] = ptrtoaddr ptr [[NEEDLE_START]] to i64
+; CHECK-NEXT:    [[TMP19:%.*]] = sub i64 [[TMP17]], [[TMP18]]
+; CHECK-NEXT:    [[TMP20:%.*]] = urem i64 [[TMP19]], 2
+; CHECK-NEXT:    [[TMP21:%.*]] = icmp ne i64 [[TMP20]], 0
+; CHECK-NEXT:    [[TMP22:%.*]] = or i1 [[TMP16]], [[TMP21]]
+; CHECK-NEXT:    br i1 [[TMP22]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
 ; CHECK:       [[FIND_FIRST_VEC_HEADER]]:
 ; CHECK-NEXT:    [[SEARCH_IDX:%.*]] = phi i64 [ 0, %[[MEM_CHECK]] ], [ [[SEARCH_IDX_NEXT:%.*]], %[[SEARCH_CHECK_VEC:.*]] ]
 ; CHECK-NEXT:    [[SEARCH_PRED:%.*]] = call <vscale x 8 x i1> @llvm.get.active.lane.mask.nxv8i1.i64(i64 [[SEARCH_IDX]], i64 [[SEARCH_TRIP_COUNT]])
@@ -353,14 +377,16 @@ define ptr @find_first_of_i8_multi_exit(ptr %search_start, ptr %search_end, ptr 
 ; CHECK:       [[HEADER_PREHEADER]]:
 ; CHECK-NEXT:    br label %[[MEM_CHECK:.*]]
 ; CHECK:       [[MEM_CHECK]]:
+; CHECK-NEXT:    [[SEARCH_END_FROZEN:%.*]] = freeze ptr [[SEARCH_END]]
+; CHECK-NEXT:    [[NEEDLE_END_FROZEN:%.*]] = freeze ptr [[NEEDLE_END]]
 ; CHECK-NEXT:    [[SEARCH_START_INT:%.*]] = ptrtoint ptr [[SEARCH_START]] to i64
-; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END]] to i64
-; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END]] to i64
+; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP1:%.*]] = ptrtoaddr ptr [[SEARCH_START]] to i64
 ; CHECK-NEXT:    [[SEARCH_TRIP_COUNT:%.*]] = sub i64 [[TMP0]], [[TMP1]]
 ; CHECK-NEXT:    [[NEEDLE_START_INT:%.*]] = ptrtoint ptr [[NEEDLE_START]] to i64
-; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END]] to i64
-; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END]] to i64
+; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP3:%.*]] = ptrtoaddr ptr [[NEEDLE_START]] to i64
 ; CHECK-NEXT:    [[NEEDLE_TRIP_COUNT:%.*]] = sub i64 [[TMP2]], [[TMP3]]
 ; CHECK-NEXT:    [[TMP4:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 0, i64 16)
@@ -371,7 +397,11 @@ define ptr @find_first_of_i8_multi_exit(ptr %search_start, ptr %search_end, ptr 
 ; CHECK-NEXT:    [[SEARCH_PAGE_CMP:%.*]] = icmp ne i64 [[SEARCH_START_PAGE]], [[SEARCH_END_PAGE]]
 ; CHECK-NEXT:    [[NEEDLE_PAGE_CMP:%.*]] = icmp ne i64 [[NEEDLE_START_PAGE]], [[NEEDLE_END_PAGE]]
 ; CHECK-NEXT:    [[COMBINED_PAGE_CMP:%.*]] = or i1 [[SEARCH_PAGE_CMP]], [[NEEDLE_PAGE_CMP]]
-; CHECK-NEXT:    br i1 [[COMBINED_PAGE_CMP]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
+; CHECK-NEXT:    [[TMP9:%.*]] = icmp uge ptr [[SEARCH_START]], [[SEARCH_END_FROZEN]]
+; CHECK-NEXT:    [[TMP10:%.*]] = or i1 [[COMBINED_PAGE_CMP]], [[TMP9]]
+; CHECK-NEXT:    [[TMP11:%.*]] = icmp uge ptr [[NEEDLE_START]], [[NEEDLE_END_FROZEN]]
+; CHECK-NEXT:    [[TMP8:%.*]] = or i1 [[TMP10]], [[TMP11]]
+; CHECK-NEXT:    br i1 [[TMP8]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
 ; CHECK:       [[FIND_FIRST_VEC_HEADER]]:
 ; CHECK-NEXT:    [[SEARCH_IDX:%.*]] = phi i64 [ 0, %[[MEM_CHECK]] ], [ [[SEARCH_IDX_NEXT:%.*]], %[[SEARCH_CHECK_VEC:.*]] ]
 ; CHECK-NEXT:    [[SEARCH_PRED:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 [[SEARCH_IDX]], i64 [[SEARCH_TRIP_COUNT]])
@@ -525,14 +555,16 @@ define ptr @ensure_not_found_successors_fixed(ptr %search_start, ptr %search_end
 ; CHECK-NEXT:  [[ENTRY:.*:]]
 ; CHECK-NEXT:    br label %[[MEM_CHECK:.*]]
 ; CHECK:       [[MEM_CHECK]]:
+; CHECK-NEXT:    [[SEARCH_END_FROZEN:%.*]] = freeze ptr [[SEARCH_END]]
+; CHECK-NEXT:    [[NEEDLE_END_FROZEN:%.*]] = freeze ptr [[NEEDLE_END]]
 ; CHECK-NEXT:    [[SEARCH_START_INT:%.*]] = ptrtoint ptr [[SEARCH_START]] to i64
-; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END]] to i64
-; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END]] to i64
+; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP1:%.*]] = ptrtoaddr ptr [[SEARCH_START]] to i64
 ; CHECK-NEXT:    [[SEARCH_TRIP_COUNT:%.*]] = sub i64 [[TMP0]], [[TMP1]]
 ; CHECK-NEXT:    [[NEEDLE_START_INT:%.*]] = ptrtoint ptr [[NEEDLE_START]] to i64
-; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END]] to i64
-; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END]] to i64
+; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP3:%.*]] = ptrtoaddr ptr [[NEEDLE_START]] to i64
 ; CHECK-NEXT:    [[NEEDLE_TRIP_COUNT:%.*]] = sub i64 [[TMP2]], [[TMP3]]
 ; CHECK-NEXT:    [[TMP4:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 0, i64 16)
@@ -543,7 +575,11 @@ define ptr @ensure_not_found_successors_fixed(ptr %search_start, ptr %search_end
 ; CHECK-NEXT:    [[SEARCH_PAGE_CMP:%.*]] = icmp ne i64 [[SEARCH_START_PAGE]], [[SEARCH_END_PAGE]]
 ; CHECK-NEXT:    [[NEEDLE_PAGE_CMP:%.*]] = icmp ne i64 [[NEEDLE_START_PAGE]], [[NEEDLE_END_PAGE]]
 ; CHECK-NEXT:    [[COMBINED_PAGE_CMP:%.*]] = or i1 [[SEARCH_PAGE_CMP]], [[NEEDLE_PAGE_CMP]]
-; CHECK-NEXT:    br i1 [[COMBINED_PAGE_CMP]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
+; CHECK-NEXT:    [[TMP9:%.*]] = icmp uge ptr [[SEARCH_START]], [[SEARCH_END_FROZEN]]
+; CHECK-NEXT:    [[TMP10:%.*]] = or i1 [[COMBINED_PAGE_CMP]], [[TMP9]]
+; CHECK-NEXT:    [[TMP11:%.*]] = icmp uge ptr [[NEEDLE_START]], [[NEEDLE_END_FROZEN]]
+; CHECK-NEXT:    [[TMP8:%.*]] = or i1 [[TMP10]], [[TMP11]]
+; CHECK-NEXT:    br i1 [[TMP8]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
 ; CHECK:       [[FIND_FIRST_VEC_HEADER]]:
 ; CHECK-NEXT:    [[SEARCH_IDX:%.*]] = phi i64 [ 0, %[[MEM_CHECK]] ], [ [[SEARCH_IDX_NEXT:%.*]], %[[SEARCH_CHECK_VEC:.*]] ]
 ; CHECK-NEXT:    [[SEARCH_PRED:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 [[SEARCH_IDX]], i64 [[SEARCH_TRIP_COUNT]])
@@ -685,14 +721,16 @@ define ptr @ensure_not_found_successors_fixed2(ptr %search_start, ptr %search_en
 ; CHECK-NEXT:    [[DUMMY_VAL:%.*]] = getelementptr i8, ptr [[SEARCH_START]], i64 1
 ; CHECK-NEXT:    br label %[[MEM_CHECK:.*]]
 ; CHECK:       [[MEM_CHECK]]:
+; CHECK-NEXT:    [[SEARCH_END_FROZEN:%.*]] = freeze ptr [[SEARCH_END]]
+; CHECK-NEXT:    [[NEEDLE_END_FROZEN:%.*]] = freeze ptr [[NEEDLE_END]]
 ; CHECK-NEXT:    [[SEARCH_START_INT:%.*]] = ptrtoint ptr [[SEARCH_START]] to i64
-; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END]] to i64
-; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END]] to i64
+; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr [[SEARCH_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP0:%.*]] = ptrtoaddr ptr [[SEARCH_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP1:%.*]] = ptrtoaddr ptr [[SEARCH_START]] to i64
 ; CHECK-NEXT:    [[SEARCH_TRIP_COUNT:%.*]] = sub i64 [[TMP0]], [[TMP1]]
 ; CHECK-NEXT:    [[NEEDLE_START_INT:%.*]] = ptrtoint ptr [[NEEDLE_START]] to i64
-; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END]] to i64
-; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END]] to i64
+; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr [[NEEDLE_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr [[NEEDLE_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP3:%.*]] = ptrtoaddr ptr [[NEEDLE_START]] to i64
 ; CHECK-NEXT:    [[NEEDLE_TRIP_COUNT:%.*]] = sub i64 [[TMP2]], [[TMP3]]
 ; CHECK-NEXT:    [[TMP4:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 0, i64 16)
@@ -703,7 +741,11 @@ define ptr @ensure_not_found_successors_fixed2(ptr %search_start, ptr %search_en
 ; CHECK-NEXT:    [[SEARCH_PAGE_CMP:%.*]] = icmp ne i64 [[SEARCH_START_PAGE]], [[SEARCH_END_PAGE]]
 ; CHECK-NEXT:    [[NEEDLE_PAGE_CMP:%.*]] = icmp ne i64 [[NEEDLE_START_PAGE]], [[NEEDLE_END_PAGE]]
 ; CHECK-NEXT:    [[COMBINED_PAGE_CMP:%.*]] = or i1 [[SEARCH_PAGE_CMP]], [[NEEDLE_PAGE_CMP]]
-; CHECK-NEXT:    br i1 [[COMBINED_PAGE_CMP]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
+; CHECK-NEXT:    [[TMP9:%.*]] = icmp uge ptr [[SEARCH_START]], [[SEARCH_END_FROZEN]]
+; CHECK-NEXT:    [[TMP10:%.*]] = or i1 [[COMBINED_PAGE_CMP]], [[TMP9]]
+; CHECK-NEXT:    [[TMP11:%.*]] = icmp uge ptr [[NEEDLE_START]], [[NEEDLE_END_FROZEN]]
+; CHECK-NEXT:    [[TMP8:%.*]] = or i1 [[TMP10]], [[TMP11]]
+; CHECK-NEXT:    br i1 [[TMP8]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
 ; CHECK:       [[FIND_FIRST_VEC_HEADER]]:
 ; CHECK-NEXT:    [[SEARCH_IDX:%.*]] = phi i64 [ 0, %[[MEM_CHECK]] ], [ [[SEARCH_IDX_NEXT:%.*]], %[[SEARCH_CHECK_VEC:.*]] ]
 ; CHECK-NEXT:    [[SEARCH_PRED:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 [[SEARCH_IDX]], i64 [[SEARCH_TRIP_COUNT]])
@@ -843,14 +885,16 @@ define ptr addrspace(1) @find_first_of_i8_addrspace(ptr addrspace(1) %search_sta
 ; CHECK:       [[HEADER_PREHEADER]]:
 ; CHECK-NEXT:    br label %[[MEM_CHECK:.*]]
 ; CHECK:       [[MEM_CHECK]]:
+; CHECK-NEXT:    [[SEARCH_END_FROZEN:%.*]] = freeze ptr addrspace(1) [[SEARCH_END]]
+; CHECK-NEXT:    [[NEEDLE_END_FROZEN:%.*]] = freeze ptr addrspace(2) [[NEEDLE_END]]
 ; CHECK-NEXT:    [[SEARCH_START_INT:%.*]] = ptrtoint ptr addrspace(1) [[SEARCH_START]] to i64
-; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr addrspace(1) [[SEARCH_END]] to i64
-; CHECK-NEXT:    [[TMP6:%.*]] = ptrtoaddr ptr addrspace(1) [[SEARCH_END]] to i64
+; CHECK-NEXT:    [[SEARCH_END_INT:%.*]] = ptrtoint ptr addrspace(1) [[SEARCH_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP6:%.*]] = ptrtoaddr ptr addrspace(1) [[SEARCH_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP1:%.*]] = ptrtoaddr ptr addrspace(1) [[SEARCH_START]] to i64
 ; CHECK-NEXT:    [[SEARCH_TRIP_COUNT:%.*]] = sub i64 [[TMP6]], [[TMP1]]
 ; CHECK-NEXT:    [[NEEDLE_START_INT:%.*]] = ptrtoint ptr addrspace(2) [[NEEDLE_START]] to i64
-; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr addrspace(2) [[NEEDLE_END]] to i64
-; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr addrspace(2) [[NEEDLE_END]] to i64
+; CHECK-NEXT:    [[NEEDLE_END_INT:%.*]] = ptrtoint ptr addrspace(2) [[NEEDLE_END_FROZEN]] to i64
+; CHECK-NEXT:    [[TMP2:%.*]] = ptrtoaddr ptr addrspace(2) [[NEEDLE_END_FROZEN]] to i64
 ; CHECK-NEXT:    [[TMP7:%.*]] = ptrtoaddr ptr addrspace(2) [[NEEDLE_START]] to i64
 ; CHECK-NEXT:    [[NEEDLE_TRIP_COUNT:%.*]] = sub i64 [[TMP2]], [[TMP7]]
 ; CHECK-NEXT:    [[TMP0:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 0, i64 16)
@@ -861,7 +905,11 @@ define ptr addrspace(1) @find_first_of_i8_addrspace(ptr addrspace(1) %search_sta
 ; CHECK-NEXT:    [[SEARCH_PAGE_CMP:%.*]] = icmp ne i64 [[SEARCH_START_PAGE]], [[SEARCH_END_PAGE]]
 ; CHECK-NEXT:    [[NEEDLE_PAGE_CMP:%.*]] = icmp ne i64 [[NEEDLE_START_PAGE]], [[NEEDLE_END_PAGE]]
 ; CHECK-NEXT:    [[COMBINED_PAGE_CMP:%.*]] = or i1 [[SEARCH_PAGE_CMP]], [[NEEDLE_PAGE_CMP]]
-; CHECK-NEXT:    br i1 [[COMBINED_PAGE_CMP]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
+; CHECK-NEXT:    [[TMP9:%.*]] = icmp uge ptr addrspace(1) [[SEARCH_START]], [[SEARCH_END_FROZEN]]
+; CHECK-NEXT:    [[TMP10:%.*]] = or i1 [[COMBINED_PAGE_CMP]], [[TMP9]]
+; CHECK-NEXT:    [[TMP11:%.*]] = icmp uge ptr addrspace(2) [[NEEDLE_START]], [[NEEDLE_END_FROZEN]]
+; CHECK-NEXT:    [[TMP8:%.*]] = or i1 [[TMP10]], [[TMP11]]
+; CHECK-NEXT:    br i1 [[TMP8]], label %[[SCALAR_PREHEADER:.*]], label %[[FIND_FIRST_VEC_HEADER:.*]], !prof [[PROF0]]
 ; CHECK:       [[FIND_FIRST_VEC_HEADER]]:
 ; CHECK-NEXT:    [[SEARCH_IDX:%.*]] = phi i64 [ 0, %[[MEM_CHECK]] ], [ [[SEARCH_IDX_NEXT:%.*]], %[[SEARCH_CHECK_VEC:.*]] ]
 ; CHECK-NEXT:    [[SEARCH_PRED:%.*]] = call <vscale x 16 x i1> @llvm.get.active.lane.mask.nxv16i1.i64(i64 [[SEARCH_IDX]], i64 [[SEARCH_TRIP_COUNT]])

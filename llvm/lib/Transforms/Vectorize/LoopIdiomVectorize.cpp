@@ -1240,10 +1240,12 @@ Value *LoopIdiomVectorize::expandFindFirstByte(
   DTU.applyUpdates({{DominatorTree::Delete, Preheader, SPH},
                     {DominatorTree::Insert, Preheader, BB0}});
 
-  // (0) Check if we could be crossing a page boundary; if so, fallback to the
-  // old scalar loops. Also create a predicate of VF elements to be used in the
-  // vector loops.
+  // (0) Check that both ranges fit on a page and contain at least one
+  // element. Also create a predicate of VF elements for the vector loops.
   Builder.SetInsertPoint(BB0);
+  // A scalar match can exit before inspecting either end pointer.
+  SearchEnd = Builder.CreateFreeze(SearchEnd, "search_end_frozen");
+  NeedleEnd = Builder.CreateFreeze(NeedleEnd, "needle_end_frozen");
   Value *ISearchStart =
       Builder.CreatePtrToInt(SearchStart, I64Ty, "search_start_int");
   Value *ISearchEnd =
@@ -1281,11 +1283,35 @@ Value *LoopIdiomVectorize::expandFindFirstByte(
   Value *NeedlePageCmp =
       Builder.CreateICmpNE(NeedleStartPage, NeedleEndPage, "needle_page_cmp");
 
-  Value *CombinedPageCmp =
+  Value *UseScalar =
       Builder.CreateOr(SearchPageCmp, NeedlePageCmp, "combined_page_cmp");
-  CondBrInst *CombinedPageBr = Builder.CreateCondBr(CombinedPageCmp, SPH, BB1);
-  CombinedPageBr->setMetadata(LLVMContext::MD_prof,
-                              MDBuilder(Ctx).createBranchWeights(10, 90));
+  // The scalar loops are entered before testing their end pointers. They can
+  // return a match even if an end pointer equals or precedes the start.
+  UseScalar = Builder.CreateOr(UseScalar,
+                               Builder.CreateICmpUGE(SearchStart, SearchEnd));
+  UseScalar = Builder.CreateOr(UseScalar,
+                               Builder.CreateICmpUGE(NeedleStart, NeedleEnd));
+
+  uint64_t ElementSize = BB0->getModule()
+                             ->getDataLayout()
+                             .getTypeAllocSize(CharTy)
+                             .getFixedValue();
+  if (ElementSize > 1) {
+    // CreatePtrDiff above divides exactly by ElementSize. Only use those
+    // trip counts when the ranges contain whole elements.
+    auto HasPartialElement = [&](Value *Start, Value *End) {
+      Value *Bytes = Builder.CreatePtrDiff(End, Start);
+      return Builder.CreateIsNotNull(Builder.CreateURem(
+          Bytes, ConstantInt::get(Bytes->getType(), ElementSize)));
+    };
+    UseScalar =
+        Builder.CreateOr(UseScalar, HasPartialElement(SearchStart, SearchEnd));
+    UseScalar =
+        Builder.CreateOr(UseScalar, HasPartialElement(NeedleStart, NeedleEnd));
+  }
+  CondBrInst *RangeCheckBr = Builder.CreateCondBr(UseScalar, SPH, BB1);
+  RangeCheckBr->setMetadata(LLVMContext::MD_prof,
+                            MDBuilder(Ctx).createBranchWeights(10, 90));
   DTU.applyUpdates(
       {{DominatorTree::Insert, BB0, SPH}, {DominatorTree::Insert, BB0, BB1}});
 
