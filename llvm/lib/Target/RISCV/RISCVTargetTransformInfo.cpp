@@ -1962,10 +1962,9 @@ RISCVTTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
     unsigned SEW = NeedleTy->getElementType()->getIntegerBitWidth();
     unsigned NumKeys = NeedleTy->getNumElements();
     const auto *Needle = dyn_cast<Constant>(ICA.getArgs()[1]);
-    const auto *Mask = dyn_cast<Constant>(ICA.getArgs()[2]);
     if (!TLI->isTypeLegal(QueryVT) || !TLI->isTypeLegal(MaskVT) ||
         (SEW != 8 && SEW != 16) || NumKeys < 2 || NumKeys > 128 / SEW ||
-        !Needle || !Mask || !Mask->isAllOnesValue())
+        !Needle)
       break;
     MVT ContainerVT = QueryVT.getSimpleVT();
     if (ContainerVT.isFixedLengthVector()) {
@@ -1985,6 +1984,11 @@ RISCVTTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
     if (Keys.size() != NumKeys)
       break;
 
+    const auto *Mask = dyn_cast<Constant>(ICA.getArgs()[2]);
+    InstructionCost MaskCost = 0;
+    if (!Mask || !Mask->isAllOnesValue())
+      MaskCost = getArithmeticInstrCost(Instruction::And, RetTy, CostKind);
+
     unsigned XLen = ST->getXLen();
     if (NumKeys <= XLen / SEW) {
       uint64_t Packed = TLI->packZvmatchKeys(Keys, SEW, XLen);
@@ -1994,7 +1998,7 @@ RISCVTTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
       if (ST->useConstantPoolForLargeInts() &&
           KeyCost > ST->getMaxBuildIntsCost())
         KeyCost = getConstantPoolLoadCost(PackedTy, CostKind);
-      return KeyCost +
+      return MaskCost + KeyCost +
              getRISCVInstructionCost(RISCV::VMMATCH_VX, ContainerVT, CostKind);
     }
     unsigned Slots = 128 / SEW;
@@ -2004,7 +2008,7 @@ RISCVTTIImpl::getIntrinsicInstrCost(const IntrinsicCostAttributes &ICA,
       break;
     auto *KeyBlockTy = FixedVectorType::get(NeedleTy->getElementType(), Slots);
     // Account for setting VL to load the whole key block into one register.
-    return getConstantPoolLoadCost(KeyBlockTy, CostKind) + 1 +
+    return MaskCost + getConstantPoolLoadCost(KeyBlockTy, CostKind) + 1 +
            getRISCVInstructionCost(RISCV::VMMATCH_VS, ContainerVT, CostKind);
   }
   case Intrinsic::get_active_lane_mask: {

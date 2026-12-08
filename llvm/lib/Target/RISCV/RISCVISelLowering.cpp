@@ -3523,8 +3523,7 @@ static SDValue combineVectorMatch(SDNode *N, SelectionDAG &DAG,
   EVT QueryVT = Query.getValueType();
   EVT ResultVT = N->getValueType(0);
   if (!Subtarget.hasStdExtZvmatch() || !TLI.isTypeLegal(QueryVT) ||
-      !TLI.isTypeLegal(ResultVT) || Needle.getOpcode() != ISD::BUILD_VECTOR ||
-      !ISD::isConstantSplatVectorAllOnes(Mask))
+      !TLI.isTypeLegal(ResultVT) || Needle.getOpcode() != ISD::BUILD_VECTOR)
     return SDValue();
 
   MVT VT = QueryVT.getSimpleVT();
@@ -3582,6 +3581,9 @@ static SDValue combineVectorMatch(SDNode *N, SelectionDAG &DAG,
                   {DAG.getTargetConstant(ID, DL, XLenVT), Query, Packed, VL});
   if (VT.isFixedLengthVector())
     Match = convertFromScalableVector(ResultVT, Match, DAG, Subtarget);
+  // The generic intrinsic returns zero for inactive elements.
+  if (!ISD::isConstantSplatVectorAllOnes(Mask))
+    Match = DAG.getNode(ISD::AND, DL, ResultVT, Match, Mask);
   return Match;
 }
 

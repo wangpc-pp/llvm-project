@@ -40,19 +40,37 @@ define <8 x i1> @match_halfword_set(<8 x i16> %query) {
 }
 
 define <vscale x 16 x i1> @match_masked_byte_set(<vscale x 16 x i8> %query, <vscale x 16 x i1> %mask) {
-; CHECK-LABEL: match_masked_byte_set:
-; CHECK:       # %bb.0:
-; CHECK-NEXT:    li a0, 32
-; CHECK-NEXT:    vsetvli a1, zero, e8, m2, ta, ma
-; CHECK-NEXT:    vmseq.vx v10, v8, a0
-; CHECK-NEXT:    vmseq.vi v11, v8, 10
-; CHECK-NEXT:    vmseq.vi v12, v8, 9
-; CHECK-NEXT:    vmseq.vi v13, v8, 13
-; CHECK-NEXT:    vmor.mm v8, v12, v11
-; CHECK-NEXT:    vmor.mm v8, v8, v13
-; CHECK-NEXT:    vmor.mm v8, v8, v10
-; CHECK-NEXT:    vmand.mm v0, v8, v0
-; CHECK-NEXT:    ret
+; RV32-LABEL: match_masked_byte_set:
+; RV32:       # %bb.0:
+; RV32-NEXT:    lui a0, 131281
+; RV32-NEXT:    addi a0, a0, -1527
+; RV32-NEXT:    vsetvli a1, zero, e8, m2, ta, ma
+; RV32-NEXT:    vmmatch.vx v8, v8, a0
+; RV32-NEXT:    vmand.mm v0, v8, v0
+; RV32-NEXT:    ret
+;
+; RV64-LABEL: match_masked_byte_set:
+; RV64:       # %bb.0:
+; RV64-NEXT:    lui a0, %hi(.LCPI2_0)
+; RV64-NEXT:    ld a0, %lo(.LCPI2_0)(a0)
+; RV64-NEXT:    vsetvli a1, zero, e8, m2, ta, ma
+; RV64-NEXT:    vmmatch.vx v8, v8, a0
+; RV64-NEXT:    vmand.mm v0, v8, v0
+; RV64-NEXT:    ret
   %result = call <vscale x 16 x i1> @llvm.experimental.vector.match(<vscale x 16 x i8> %query, <4 x i8> <i8 9, i8 10, i8 13, i8 32>, <vscale x 16 x i1> %mask)
   ret <vscale x 16 x i1> %result
+}
+
+define <8 x i1> @match_masked_halfword_set(<8 x i16> %query, <8 x i1> %mask) {
+; CHECK-LABEL: match_masked_halfword_set:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    lui a0, %hi(.LCPI3_0)
+; CHECK-NEXT:    addi a0, a0, %lo(.LCPI3_0)
+; CHECK-NEXT:    vsetivli zero, 8, e16, m1, ta, ma
+; CHECK-NEXT:    vle16.v v9, (a0)
+; CHECK-NEXT:    vmmatch.vs v10, v8, v9
+; CHECK-NEXT:    vmand.mm v0, v10, v0
+; CHECK-NEXT:    ret
+  %result = call <8 x i1> @llvm.experimental.vector.match(<8 x i16> %query, <5 x i16> <i16 3, i16 16, i16 53, i16 341, i16 510>, <8 x i1> %mask)
+  ret <8 x i1> %result
 }
