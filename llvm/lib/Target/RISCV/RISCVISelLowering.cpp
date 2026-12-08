@@ -3505,6 +3505,86 @@ getDefaultVLOps(MVT VecVT, MVT ContainerVT, const SDLoc &DL, SelectionDAG &DAG,
   return getDefaultScalableVLOps(ContainerVT, DL, DAG, Subtarget);
 }
 
+uint64_t RISCVTargetLowering::packZvmatchKeys(ArrayRef<uint64_t> Keys,
+                                              unsigned SEW, unsigned XLen) {
+  assert(!Keys.empty() && Keys.size() <= XLen / SEW && "Invalid key count");
+  uint64_t Packed = 0;
+  for (unsigned I = 0, E = XLen / SEW; I != E; ++I)
+    Packed |= (I < Keys.size() ? Keys[I] : Keys.front()) << (I * SEW);
+  return Packed;
+}
+
+static SDValue combineVectorMatch(SDNode *N, SelectionDAG &DAG,
+                                  const RISCVTargetLowering &TLI,
+                                  const RISCVSubtarget &Subtarget) {
+  SDValue Query = N->getOperand(0);
+  SDValue Needle = N->getOperand(1);
+  SDValue Mask = N->getOperand(2);
+  EVT QueryVT = Query.getValueType();
+  EVT ResultVT = N->getValueType(0);
+  if (!Subtarget.hasStdExtZvmatch() || !TLI.isTypeLegal(QueryVT) ||
+      !TLI.isTypeLegal(ResultVT) || Needle.getOpcode() != ISD::BUILD_VECTOR ||
+      !ISD::isConstantSplatVectorAllOnes(Mask))
+    return SDValue();
+
+  MVT VT = QueryVT.getSimpleVT();
+  MVT EltVT = VT.getVectorElementType();
+  unsigned SEW = EltVT.getFixedSizeInBits();
+  unsigned NumKeys = Needle.getNumOperands();
+  if ((EltVT != MVT::i8 && EltVT != MVT::i16) || NumKeys < 2 ||
+      NumKeys > 128 / SEW)
+    return SDValue();
+
+  SmallVector<uint64_t, 16> Keys;
+  for (SDValue Op : Needle->op_values()) {
+    auto *Key = dyn_cast<ConstantSDNode>(Op);
+    if (!Key)
+      return SDValue();
+    Keys.push_back(Key->getAPIntValue().zextOrTrunc(SEW).getZExtValue());
+  }
+
+  SDLoc DL(N);
+  MVT XLenVT = Subtarget.getXLenVT();
+  MVT ContainerVT = VT;
+  SDValue VL = DAG.getRegister(RISCV::X0, XLenVT);
+  if (VT.isFixedLengthVector()) {
+    if (!TLI.useRVVForFixedLengthVectorVT(VT))
+      return SDValue();
+    ContainerVT = TLI.getContainerForFixedLengthVector(VT);
+    Query = convertToScalableVector(ContainerVT, Query, DAG, Subtarget);
+    VL = DAG.getConstant(VT.getVectorNumElements(), DL, XLenVT);
+  }
+
+  Intrinsic::ID ID;
+  SDValue Packed;
+  unsigned XLen = Subtarget.getXLen();
+  if (NumKeys <= XLen / SEW) {
+    ID = Intrinsic::riscv_vmmatch_vx;
+    Packed = DAG.getConstant(TLI.packZvmatchKeys(Keys, SEW, XLen), DL, XLenVT);
+  } else {
+    // Every key position participates, so fill spare positions with a key.
+    ID = Intrinsic::riscv_vmmatch_vs;
+    unsigned Slots = 128 / SEW;
+    MVT FixedKeyVT = MVT::getVectorVT(EltVT, Slots);
+    if (!TLI.useRVVForFixedLengthVectorVT(FixedKeyVT))
+      return SDValue();
+    SmallVector<SDValue, 16> Elts;
+    for (unsigned I = 0; I != Slots; ++I)
+      Elts.push_back(
+          DAG.getConstant(I < NumKeys ? Keys[I] : Keys.front(), DL, EltVT));
+    Packed = convertToScalableVector(TLI.getM1VT(VT),
+                                     DAG.getBuildVector(FixedKeyVT, DL, Elts),
+                                     DAG, Subtarget);
+  }
+
+  SDValue Match =
+      DAG.getNode(ISD::INTRINSIC_WO_CHAIN, DL, getMaskTypeFor(ContainerVT),
+                  {DAG.getTargetConstant(ID, DL, XLenVT), Query, Packed, VL});
+  if (VT.isFixedLengthVector())
+    Match = convertFromScalableVector(ResultVT, Match, DAG, Subtarget);
+  return Match;
+}
+
 SDValue RISCVTargetLowering::computeVLMax(MVT VecVT, const SDLoc &DL,
                                           SelectionDAG &DAG) const {
   assert(VecVT.isScalableVector() && "Expected scalable vector");
@@ -26385,8 +26465,11 @@ SDValue RISCVTargetLowering::PerformDAGCombine(SDNode *N,
     return DAG.getNode(ISD::FMA, DL, VT, Fneg, N1, N->getOperand(2));
   }
   case ISD::VECTOR_MATCH:
-    if (DCI.isBeforeLegalize())
+    if (DCI.isBeforeLegalize()) {
+      if (SDValue Match = combineVectorMatch(N, DAG, *this, Subtarget))
+        return Match;
       return expandVectorMatch(N, DAG);
+    }
     return SDValue();
   case ISD::SETCC:
     return performSETCCCombine(N, DCI, Subtarget);

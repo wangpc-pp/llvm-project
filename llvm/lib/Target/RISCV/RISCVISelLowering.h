@@ -400,6 +400,9 @@ public:
                                     RISCV::RVVBitsPerBlock / EltSizeInBits);
   }
 
+  static uint64_t packZvmatchKeys(ArrayRef<uint64_t> Keys, unsigned SEW,
+                                  unsigned XLen);
+
   static unsigned getRegClassIDForLMUL(RISCVVType::VLMUL LMul);
   static unsigned getSubregIndexByMVT(MVT VT, unsigned Index);
   static unsigned getRegClassIDForVecVT(MVT VT);
@@ -408,6 +411,7 @@ public:
                                            unsigned InsertExtractIdx,
                                            const RISCVRegisterInfo *TRI);
   MVT getContainerForFixedLengthVector(MVT VT) const;
+  bool useRVVForFixedLengthVectorVT(MVT VT) const;
 
   bool shouldRemoveExtendFromGSIndex(SDValue Extend, EVT DataVT) const override;
 
@@ -616,7 +620,6 @@ private:
       const SmallVectorImpl<std::pair<llvm::Register, llvm::SDValue>> &Regs,
       MachineFunction &MF) const;
 
-  bool useRVVForFixedLengthVectorVT(MVT VT) const;
 
   MVT getVPExplicitVectorLengthTy() const override;
 
